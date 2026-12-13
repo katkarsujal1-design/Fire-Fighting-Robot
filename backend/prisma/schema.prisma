@@ -1,0 +1,160 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  VIEWER
+}
+
+enum Direction {
+  NONE
+  LEFT
+  FRONT
+  RIGHT
+}
+
+enum Mode {
+  STANDBY
+  AUTOMATIC
+  MANUAL
+}
+
+enum Movement {
+  STOP
+  FORWARD
+  LEFT
+  RIGHT
+  REVERSE
+}
+
+enum CommandType {
+  MOVEMENT
+  PUMP
+  SERVO
+  MODE
+  EMERGENCY
+}
+
+enum CommandStatus {
+  PENDING
+  ACKNOWLEDGED
+  REJECTED
+  EXPIRED
+  FAILED
+}
+
+enum IncidentStatus {
+  OPEN
+  CLOSED
+}
+
+enum Severity {
+  INFO
+  WARNING
+  ERROR
+}
+
+model User {
+  id           String           @id @default(uuid())
+  username     String           @unique
+  email        String           @unique
+  passwordHash String
+  role         Role             @default(VIEWER)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(3)
+  commands     ControlCommand[]
+
+  @@map("users")
+}
+
+model SensorReading {
+  id           Int         @id @default(autoincrement())
+  robotId      String
+  readingId    String
+  leftSensor   Int
+  frontSensor  Int
+  rightSensor  Int
+  fireDetected Boolean
+  direction    Direction   @default(NONE)
+  recordedAt   DateTime    @default(now())
+  receivedAt   DateTime    @default(now()) @db.Timestamptz(3)
+  robot        RobotStatus @relation(fields: [robotId], references: [robotId])
+
+  @@unique([robotId, readingId])
+  @@index([recordedAt])
+  @@index([robotId, recordedAt])
+  @@map("sensor_readings")
+}
+
+model RobotStatus {
+  robotId      String           @id
+  connected    Boolean          @default(false)
+  mode         Mode             @default(STANDBY)
+  movement     Movement         @default(STOP)
+  pumpOn       Boolean          @default(false)
+  servoAngle   Int              @default(90)
+  emergency    Boolean          @default(false)
+  lastSeenAt   DateTime?        @db.Timestamptz(3)
+  telemetryAt  DateTime?        @db.Timestamptz(3)
+  readings     SensorReading[]
+  commands     ControlCommand[]
+  incidents    FireIncident[]
+  logs         SystemLog[]
+
+  @@map("robot_status")
+}
+
+model ControlCommand {
+  id             String        @id @default(uuid())
+  robotId        String
+  userId         String
+  type           CommandType
+  value          Json
+  status         CommandStatus @default(PENDING)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime      @db.Timestamptz(3)
+  acknowledgedAt DateTime?     @db.Timestamptz(3)
+  failureReason  String?
+  robot          RobotStatus   @relation(fields: [robotId], references: [robotId])
+  user           User          @relation(fields: [userId], references: [id])
+
+  @@index([robotId, createdAt])
+  @@index([status, expiresAt])
+  @@index([userId])
+  @@map("control_commands")
+}
+
+model FireIncident {
+  id           String         @id @default(uuid())
+  robotId      String
+  direction    Direction
+  detectedAt   DateTime       @db.Timestamptz(3)
+  pumpOn       Boolean        @default(false)
+  status       IncidentStatus @default(OPEN)
+  endedAt      DateTime?      @db.Timestamptz(3)
+  details      String?
+  robot        RobotStatus    @relation(fields: [robotId], references: [robotId])
+
+  @@index([robotId, detectedAt])
+  @@index([robotId, status])
+  @@map("fire_incidents")
+}
+
+model SystemLog {
+  id        String       @id @default(uuid())
+  robotId   String?
+  eventType String
+  severity  Severity
+  message   String
+  timestamp DateTime     @default(now()) @db.Timestamptz(3)
+  robot     RobotStatus? @relation(fields: [robotId], references: [robotId])
+
+  @@index([robotId, timestamp])
+  @@map("system_logs")
+}
