@@ -1,0 +1,30 @@
+{
+  "name": "fire-fighting-robot",
+  "version": "1.0.0",
+  "description": "Fire fighting robot IOT device",
+  "main": "backend/server.js",
+  "scripts": {
+    "test": "npm --prefix backend test",
+    "start": "npm --prefix backend start",
+    "dev": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "lint": "npm --prefix frontend run lint"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/katkarsujal1-design/Fire-Fighting-Robot.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/katkarsujal1-design/Fire-Fighting-Robot/issues"
+  },
+  "homepage": "https://github.com/katkarsujal1-design/Fire-Fighting-Robot#readme",
+  "devDependencies": {
+    "prisma": "^7.10.1"
+  },
+  "private": true
+}

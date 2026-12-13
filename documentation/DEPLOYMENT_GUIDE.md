@@ -1,0 +1,9 @@
+# Cloud deployment
+
+1. Create a Neon development project with a pooled runtime URL and a direct migration URL. Use separate credentials from local development. Review and approve the migration before connecting any production database.
+2. Create or import the Render Blueprint using `render.yaml`. It uses the `backend` folder, the free Node web service, and `/api/health`. Set `DATABASE_URL`, `DIRECT_URL`, `BOOTSTRAP_TOKEN`, `DEVICE_API_KEY`, and `FRONTEND_URL`. The frontend CORS setting is the Pages origin, without the repository path. Rotate or remove the bootstrap token after creating the team accounts.
+3. In GitHub, select **GitHub Actions** as the Pages source. Set the repository variable `VITE_BACKEND_URL` to the HTTPS Render service origin. Run the manual **Build and publish GitHub Pages** workflow. Vite builds with the repository base path and HashRouter handles page navigation.
+4. Optionally configure EMQX Serverless using separate backend and device credentials and the [MQTT protocol](MQTT_PROTOCOL.md). Supply `MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, and any required trusted MQTT CA in Render. Keep physical actuator publishing disabled while the firmware is under review.
+5. Check current free plan limits and usage in each provider console before enabling continuous telemetry. Keep PostgreSQL and database administration tools private.
+
+Render can sleep without inbound traffic. Real telemetry wakes the backend and the ESP32 retries genuine readings with stable IDs. The frontend shows connection feedback during startup. Avoid scheduling synthetic keep-alive traffic. [Render free service behavior](https://render.com/docs/free) · [Vite GitHub Pages setup](https://vite.dev/guide/static-deploy.html#github-pages) · [Prisma connections for Neon](https://www.prisma.io/docs/orm/overview/databases/neon)

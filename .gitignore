@@ -1,0 +1,46 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+*.dump
+/backend/generated/
+/embedded/**/secrets.h
+
+# Local credential and private key files
+.envrc
+secrets/
+secrets.*
+!secrets.example.*
+credentials/
+credentials.json
+credentials.local.*
+service-account*.json
+api-keys.*
+tokens.json
+*.key
+*.private.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+pgpass.conf
+.pgpass
+
+# Locally installed IDE skill copies
+/backend/.agents/skills/
+/backend/.claude/skills/
+/backend/.windsurf/skills/
+
+# Baseline publication exclusions
+/backend/skills-lock.json
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.pem
+*.jks
+/embedded/**/*.elf
+/embedded/**/*.hex
+/embedded/**/*.bin

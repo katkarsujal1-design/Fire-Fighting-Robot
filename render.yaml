@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: fire-fighting-robot
+    runtime: node
+    plan: free
+    rootDir: backend
+    healthCheckPath: /api/health
+    buildCommand: npm ci --include=dev && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 24.24.0
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BOOTSTRAP_TOKEN
+        sync: false
+      - key: DEVICE_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: SIMULATION_ENABLED
+        value: "false"
+      - key: HARDWARE_CONTROL_ENABLED
+        value: "false"
