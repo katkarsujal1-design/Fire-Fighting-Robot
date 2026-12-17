@@ -1,29 +1,11 @@
-import { ArrowDownRight, Flame, Radio, Waves } from 'lucide-react'
+import { ArrowDownRight, Flame, Radio } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { formatDate } from '../services/api.js'
 
 const ChartPanel = lazy(() => import('./Trend.jsx'))
 
-const sensors = [
-  { key: 'leftSensor', label: 'Left sensor', color: '#50b5ee' },
-  { key: 'frontSensor', label: 'Front sensor', color: '#f39b62' },
-  { key: 'rightSensor', label: 'Right sensor', color: '#61c9a2' }
-]
-
 export function Status({ online, children }) {
-  return <span className={'status ' + (online ? 'online' : '')}><i />{children}</span>
-}
-
-export function Sensors({ reading, live }) {
-  return <div className="grid gap-3 md:grid-cols-3">
-    {sensors.map(({ key, label, color }) => <article className="panel sensor" key={key}>
-      <div className="flex items-center justify-between gap-2">
-        <span>{label}</span><Waves size={17} color={color} />
-      </div>
-      <div className="sensor-value">{live ? reading?.[key] ?? '—' : '—'} <small>ADC</small></div>
-      <small>{live ? 'Live reading' : 'Waiting for current readings'}</small>
-    </article>)}
-  </div>
+  return <span className={'tech status ' + (online ? 'online' : '')}>{children}</span>
 }
 
 export function Trend(props) {

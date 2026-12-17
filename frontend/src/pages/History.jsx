@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
-import { Download } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowUpRight, Download } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
+import { Embers, RobotStage } from '../components/Cinematic.jsx'
 import { Trend } from '../components/Telemetry.jsx'
-import { errorMessage, formatDate } from '../services/api.js'
+import { errorMessage, formatDate, formatDay, formatTime } from '../services/api.js'
 
 const views = {
   sensors: {
@@ -10,7 +12,7 @@ const views = {
   },
   incidents: {
     endpoint: '/incidents', date: 'detectedAt',
-    columns: [['Direction', 'direction'], ['Status', 'status'], ['Pump commanded', item => item.pumpOn ? 'Yes' : 'No'], ['Ended (IST)', item => formatDate(item.endedAt)]]
+    columns: [['Source', 'direction'], ['Response', item => item.pumpOn ? 'Pump commanded' : 'No pump command'], ['Status', 'status']]
   },
   commands: {
     endpoint: '/robot/commands', date: 'createdAt',
@@ -18,15 +20,44 @@ const views = {
   },
   logs: {
     endpoint: '/logs', date: 'timestamp',
-    columns: [['Event', 'eventType'], ['Severity', 'severity'], ['Message', 'message']]
+    columns: [['Event', 'eventType'], ['Message', 'message'], ['Severity', 'severity']]
   }
 }
 
 const pageSize = 50
 const resolve = (item, accessor) => typeof accessor === 'function' ? accessor(item) : item[accessor]
 
-export function History({ view, model, light }) {
+function IncidentDetail({ item, simulated, model, close }) {
+  const heading = useRef(null)
+  useEffect(() => { heading.current.focus() }, [])
+  const currentPump = simulated && model.live && model.status?.pumpOn && model.status.mode === 'AUTOMATIC' &&
+    item.direction === model.readings[0]?.direction &&
+    model.incidents.some(incident => incident.id === item.id && incident.status === 'OPEN')
+  return <section className="incident-detail cinema panel" aria-labelledby="incident-title">
+    <Embers />
+    <div className="incident-copy">
+      <p className="tech accent">{simulated ? 'Simulated incident' : 'Incident'} <b>/</b> {formatTime(item.detectedAt)} IST</p>
+      <h2 id="incident-title" ref={heading} tabIndex="-1">Flame <em>detected</em></h2>
+      <p>{item.direction.toLowerCase()} sensor <b>/</b> {item.status.toLowerCase()}</p>
+      <p className="muted">Detected {formatDate(item.detectedAt)} IST{item.endedAt && <><br />Ended {formatDate(item.endedAt)} IST</>}</p>
+      <span className={'pill ' + (currentPump ? 'mint' : '')}>
+        {currentPump ? 'Pump activated' : item.pumpOn ? 'Pump commanded' : 'No pump command recorded'}
+      </span>
+      <button className="text-button" onClick={close}>Back to incidents</button>
+    </div>
+    <RobotStage scene="alert" orbit priority />
+  </section>
+}
+
+const statusTone = value => ['CLOSED', 'ACKNOWLEDGED', 'INFO'].includes(value) ? 'good' :
+  ['OPEN', 'FAILED', 'EXPIRED', 'WARNING', 'WARN', 'ERROR', 'CRITICAL'].includes(value) ? 'attention' : ''
+
+export function History({ view, model, light, simulated }) {
   const schema = views[view]
+  const { key: locationKey, state } = useLocation()
+  const [selection, setSelection] = useState(null)
+  const incidentId = selection?.key === locationKey ? selection.id : state?.incidentId
+  const isIncident = view === 'incidents'
   const { api } = model
   const [offset, setOffset] = useState(0)
   const [range, setRange] = useState({ from: '', to: '' })
@@ -70,23 +101,45 @@ export function History({ view, model, light }) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
 
+  const selected = isIncident && incidentId
+    ? result?.items.find(item => item.id === incidentId) ?? model.incidents.find(item => item.id === incidentId)
+    : null
+  const selectIncident = id => setSelection({ key: locationKey, id })
+  const closeIncident = () => {
+    selectIncident(null)
+    document.getElementById('incident-row-' + selected.id)?.focus()
+  }
   return <div className="view">
+    {selected && <IncidentDetail key={selected.id} item={selected} {...{ model, simulated }} close={closeIncident} />}
     {view === 'sensors' && <Trend readings={result?.items ?? []} light={light} label="Historical sensor readings" />}
-    <section className="panel">
-      <form className="filter" onSubmit={filter}>
-        <label>From (IST)<input name="from" type="datetime-local" /></label>
-        <label>To (IST)<input name="to" type="datetime-local" /></label>
-        <button type="submit">Apply filter</button>
-        {view === 'sensors' && <button type="button" disabled={!result?.items.length} onClick={exportCsv}>
-          <Download size={16} />Export page
-        </button>}
-      </form>
+    <section className={'panel records records-' + view}>
+      <details className="history-filters">
+        <summary className="pill">{range.from || range.to ? 'Date range' : 'All dates'} <ArrowDown size={14} /></summary>
+        <form className="filter" onSubmit={filter}>
+          <label>From (IST)<input name="from" type="datetime-local" /></label>
+          <label>To (IST)<input name="to" type="datetime-local" /></label>
+          <button type="submit">Apply filter</button>
+        </form>
+      </details>
+      {view === 'sensors' && <button className="export-records" type="button" disabled={!result?.items.length} onClick={exportCsv}>
+        <Download size={16} />Export page
+      </button>}
       {error ? <p className="notice" role="alert">{error}</p> : !result ? <div className="skeleton" aria-label="Loading records" /> :
-        result.items.length ? <div className="table-wrap"><table>
+        result.items.length ? <div className="table-wrap" tabIndex="0" role="region" aria-label="History records"><table>
           <thead><tr><th>Time (IST)</th>{schema.columns.map(([label]) => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{result.items.map(item => <tr key={item.id}>
-            <td>{formatDate(item[schema.date])}</td>
-            {schema.columns.map(([label, key]) => <td key={label}>{resolve(item, key) ?? '—'}</td>)}
+            <td><time dateTime={item[schema.date]} title={formatDate(item[schema.date]) + ' IST'}>
+              {isIncident || view === 'logs' ? <>{formatTime(item[schema.date])}<small className="record-date">{formatDay(item[schema.date])}</small></> :
+                formatDate(item[schema.date])}
+            </time></td>
+            {schema.columns.map(([label, key]) => {
+              const value = resolve(item, key)
+              let content = value ?? '—'
+              if (key === 'status' || key === 'severity') content = <span className={'record-status ' + statusTone(value)}>{content}</span>
+              if (isIncident && key === 'direction') content = <button type="button" className="incident-link" id={'incident-row-' + item.id}
+                onClick={() => selectIncident(item.id)}>{value?.toLowerCase()} sensor <ArrowUpRight size={15} /></button>
+              return <td key={label}>{content}</td>
+            })}
           </tr>)}</tbody>
         </table></div> : <p className="empty">No records match this view.</p>}
       <div className="pagination">

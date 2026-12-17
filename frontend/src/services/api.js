@@ -20,8 +20,13 @@ const dateTime = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium'
 })
 const timeOnly = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata', timeStyle: 'medium'
+  timeZone: 'Asia/Kolkata', timeStyle: 'medium', hourCycle: 'h23'
 })
 
+const dateOnly = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', dateStyle: 'medium'
+})
+
+export const formatDay = (value) => value ? dateOnly.format(new Date(value)) : '—'
 export const formatDate = (value) => value ? dateTime.format(new Date(value)) : '—'
 export const formatTime = (value) => value ? timeOnly.format(new Date(value)) : '—'

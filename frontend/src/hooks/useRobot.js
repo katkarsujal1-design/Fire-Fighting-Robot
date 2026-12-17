@@ -4,7 +4,7 @@ import { apiFor, errorMessage, serverUrl } from '../services/api.js'
 
 const initial = {
   status: null, readings: [], incidents: [], commands: [], summary: null,
-  connected: false, loading: true, error: ''
+  connected: false, loading: true, error: '', manualPumpStopped: false
 }
 
 function addUnique(items, item, key = 'id', limit = 120) {
@@ -33,7 +33,9 @@ export function useRobot(token, robotId, onUnauthorized) {
           endpoints.map((path, i) => api.get(path, { signal, params: { limit: i === 1 ? 120 : 6 } }))
         )).map(response => response.data)
         update(current => ({
-          status: new Date(current.status?.lastSeenAt || 0) > new Date(status.lastSeenAt || 0) ? current.status : status,
+          status: new Date(current.status?.lastSeenAt || 0) > new Date(status.lastSeenAt || 0)
+            ? { ...current.status, commandTransport: status.commandTransport }
+            : status,
           readings: [...current.readings, ...readings.items.filter(item =>
             !current.readings.some(existing => existing.readingId === item.readingId))]
             .sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt)).slice(0, 120),
@@ -62,7 +64,15 @@ export function useRobot(token, robotId, onUnauthorized) {
       }))
     })
     socket.on('robot:status', status => {
-      if (status.robotId === robotId) update(current => ({ status: { ...current.status, ...status } }))
+      if (status.robotId !== robotId) return
+      update(current => {
+        const manualSimulator = robotId === 'sim-001' && status.connected && status.mode === 'MANUAL'
+        return {
+          status: { ...current.status, ...status },
+          manualPumpStopped: manualSimulator && !status.pumpOn &&
+            (current.status?.pumpOn === true || current.manualPumpStopped)
+        }
+      })
     })
     socket.on('robot:connection', event => {
       if (event.robotId === robotId && !event.connected) {
