@@ -72,7 +72,7 @@ try {
   // Reserve the port before a duplicate process can modify the simulator's database state.
   await new Promise((resolve, reject) => {
     server.once('error', reject)
-    server.listen(config.port, '0.0.0.0', () => {
+    server.listen(config.port, config.localRegistration ? '127.0.0.1' : '0.0.0.0', () => {
       server.off('error', reject)
       resolve()
     })

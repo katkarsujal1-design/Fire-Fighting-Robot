@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleStop, Droplet, ShieldAlert } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { RobotStage } from '../components/Cinematic.jsx'
 import { Recent, RobotState } from '../components/Telemetry.jsx'
 
 const direction = [
   ['FORWARD', ArrowUp, 'up'], ['LEFT', ArrowLeft, 'left'],
-  ['STOP', CircleStop, 'stop'], ['RIGHT', ArrowRight, 'right'], ['REVERSE', ArrowDown, 'down']
+  ['STOP', Square, 'stop'], ['RIGHT', ArrowRight, 'right'], ['REVERSE', ArrowDown, 'down']
 ]
 
 function canCommand(model, user) {
@@ -23,50 +24,67 @@ async function submit(model, notify, type, value) {
 export function EmergencyButton({ model, user, notify }) {
   return <button className="danger" disabled={!canCommand(model, user) || model.status?.emergency}
     onClick={() => submit(model, notify, 'EMERGENCY', { active: true })}>
-    <ShieldAlert size={17} />Emergency stop
+    <Square size={13} fill="currentColor" />Emergency stop
   </button>
 }
+
+const modes = [['STANDBY', 'Standby'], ['MANUAL', 'Manual'], ['AUTOMATIC', 'Auto']]
 
 export function Controls({ model, user, notify }) {
   const [servo, setServo] = useState(null)
   const robot = model.status
-  const movementAllowed = canCommand(model, user) && !robot?.emergency && robot?.mode === 'MANUAL'
+  const allowed = canCommand(model, user)
+  const movementAllowed = allowed && !robot?.emergency && robot?.mode === 'MANUAL'
   const send = (type, value) => submit(model, notify, type, value)
+  const angle = servo ?? robot?.servoAngle
+  const command = model.commands[0]
   return <div className="view">
-    {!canCommand(model, user) && <p className="notice">Controls require an administrator, a current connection, and an enabled command transport.</p>}
-    <div className="grid gap-4 xl:grid-cols-2">
-      <section className="panel">
-        <div className="section-heading"><CircleStop size={20} /><h2>Movement</h2></div>
-        <p className="muted">Manual mode uses a 600 ms movement command per press.</p>
-        <div className="direction-pad">
-          {direction.map(([name, Icon, position]) => <button key={name} className={'direction ' + position}
-            disabled={!movementAllowed} onClick={() => send('MOVEMENT', { direction: name })}>
-            <Icon size={21} />{name.toLowerCase()}
-          </button>)}
+    {!allowed && <p className="notice">Controls require an administrator, a current connection, and an enabled command transport.</p>}
+    <div className="hero-grid control-grid">
+      <section className="panel drive-panel" aria-labelledby="drive-title">
+        <h2 className="tech" id="drive-title">Manual drive</h2>
+        <div className="drive-stage">
+          <RobotStage scene="control" priority />
+          <div className="direction-pad" role="group" aria-label="Movement">
+            {direction.map(([name, Icon, position]) => <button key={name} className={'direction ' + position}
+              aria-label={name.charAt(0) + name.slice(1).toLowerCase()}
+              disabled={!movementAllowed} onClick={() => send('MOVEMENT', { direction: name })}>
+              <Icon size={25} fill={name === 'STOP' ? 'currentColor' : 'none'} />
+            </button>)}
+          </div>
+        </div>
+        <div className="drive-caption">
+          {command && <p className={'tech ' + (command.status === 'ACKNOWLEDGED' ? 'success' : '')}>
+            {command.type} / {command.status}
+          </p>}
+          <p className="muted">Movement runs for 600 ms per press.</p>
         </div>
       </section>
-      <section className="panel">
-        <div className="section-heading"><Droplet size={20} /><h2>Operating controls</h2></div>
-        <div className="form">
-          <label>Operating mode<select value={robot?.mode ?? 'STANDBY'}
-            disabled={!canCommand(model, user) || robot?.emergency}
-            onChange={event => send('MODE', { mode: event.target.value })}>
-            <option value="STANDBY">Standby</option><option value="AUTOMATIC">Automatic</option><option value="MANUAL">Manual</option>
-          </select></label>
-          <div className="flex flex-wrap gap-2">
+      <section className="panel operating-panel" aria-label="Operating controls">
+        <div className="mode-pills" role="group" aria-label="Operating mode">
+          {modes.map(([value, label]) => <button key={value} disabled={!allowed || robot?.emergency}
+            aria-pressed={robot?.mode === value} onClick={() => send('MODE', { mode: value })}>{label}</button>)}
+        </div>
+        <div className="nozzle">
+          <label htmlFor="nozzle-angle" className="tech">Nozzle angle <output>{angle == null ? '—' : angle + '°'}</output></label>
+          <input id="nozzle-angle" type="range" min="0" max="180" value={angle ?? 90}
+            style={{ '--range-position': (angle ?? 90) / 1.8 + '%' }}
+            disabled={!movementAllowed} onChange={event => setServo(Number(event.target.value))} />
+          {servo !== null && <button disabled={!movementAllowed} onClick={() => send('SERVO', { angle: servo })}>Send servo angle</button>}
+        </div>
+        <div className="pump">
+          <div className="pump-heading"><h2>Water pump</h2>
+            <span className="pill pump-status">{robot ? (robot.pumpOn ? 'On' : 'Off') : 'Unknown'}</span>
+          </div>
+          <div className="pump-actions">
             <button disabled={!movementAllowed} onClick={() => send('PUMP', { on: true })}>Pump on for 2 s</button>
             <button disabled={!movementAllowed} onClick={() => send('PUMP', { on: false })}>Pump off</button>
           </div>
-          <label>Servo angle {servo ?? robot?.servoAngle ?? 90}°
-            <input type="range" min="0" max="180" value={servo ?? robot?.servoAngle ?? 90}
-              disabled={!movementAllowed} onChange={event => setServo(Number(event.target.value))} />
-          </label>
-          <button disabled={!movementAllowed || servo === null} onClick={() => send('SERVO', { angle: servo })}>Send servo angle</button>
-          <div className="flex flex-wrap gap-2">
-            <EmergencyButton {...{ model, user, notify }} />
-            <button disabled={!canCommand(model, user) || !robot?.emergency || robot.robotId !== 'sim-001'}
-              onClick={() => send('EMERGENCY', { active: false })}>Reset simulated stop</button>
-          </div>
+        </div>
+        <div className="control-emergency">
+          <EmergencyButton {...{ model, user, notify }} />
+          {robot?.emergency && robot.robotId === 'sim-001' &&
+            <button disabled={!allowed} onClick={() => send('EMERGENCY', { active: false })}>Reset simulated stop</button>}
         </div>
       </section>
     </div>
@@ -75,7 +93,7 @@ export function Controls({ model, user, notify }) {
   </div>
 }
 
-export function Settings({ model, user, notify, theme, toggleTheme }) {
+export function Settings({ model, user, notify, theme, toggleTheme, logout, target }) {
   const { api } = model
   const [simulation, setSimulation] = useState(null)
   const [pending, setPending] = useState(false)
@@ -102,10 +120,26 @@ export function Settings({ model, user, notify, theme, toggleTheme }) {
 
   const disabled = pending || user.role !== 'ADMIN'
   return <div className="view">
-    <section className="panel">
-      <h2>Appearance</h2>
-      <button onClick={toggleTheme}>Switch to {theme === 'dark' ? 'light' : 'dark'} mode</button>
-    </section>
+    <div className="settings-grid">
+      <section className="panel settings-panel">
+        <h2 className="tech">Appearance</h2>
+        <div className="theme-options" role="group" aria-label="Color theme">
+          {['dark', 'light'].map(value => <button key={value} className="theme-choice"
+            aria-pressed={theme === value} onClick={() => { if (theme !== value) toggleTheme() }}>
+            <span className={'theme-preview ' + value} aria-hidden="true"><i /><i /></span>
+            {value === 'dark' ? 'Dark' : 'Light'}
+          </button>)}
+        </div>
+        {target}
+      </section>
+      <section className="panel settings-panel account-panel">
+        <h2 className="tech">Account access</h2>
+        <div className="account-record"><strong>{user.username}</strong><span className="tech success">{user.role}</span>
+          {user.email && <span className="muted">{user.email}</span>}
+        </div>
+        <button onClick={logout}>Sign out</button>
+      </section>
+    </div>
     <section className="panel">
       <h2>Simulator</h2>
       <p className="muted">Changes apply only to robot sim-001.</p>

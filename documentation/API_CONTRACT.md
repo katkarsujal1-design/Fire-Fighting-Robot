@@ -5,8 +5,8 @@
 ## Accounts and authentication
 
 - One login screen and one shared dashboard. Two separately provisioned admin identities have access to the same robot records. Both can perform authorized admin actions. Customer-facing dashboards are outside scope.
-- `POST /api/auth/login` accepts JSON `{ email, password }` and returns `{ token, user }`. The public user record includes `id`, `username`, `email`, and `role`. Protected requests pass `Authorization: Bearer <token>`. `GET /api/auth/me` returns `{ user }`.
-- Account setup is restricted. The current bootstrap path creates one admin followed by viewers. The second-admin provisioning procedure and verification are tracked in [B04 #8](https://github.com/katkarsujal1-design/Fire-Fighting-Robot/issues/8) and [F03 #9](https://github.com/katkarsujal1-design/Fire-Fighting-Robot/issues/9). Keep roles on the server and access tokens out of URLs and logs.
+- `POST /api/auth/login` accepts JSON `{ username, password }` or `{ email, password }` and returns `{ token, user }`. The public user record includes `id`, `username`, `email`, and `role`. Protected requests pass `Authorization: Bearer <token>`. `GET /api/auth/me` returns `{ user }`.
+- The API accepts the existing bootstrap token to create the first admin, then viewers. For local development, `ALLOW_LOCAL_REGISTRATION=true` enables token-free viewer signup and binds the backend to `127.0.0.1`. Production retains the bootstrap requirement. The second-admin provisioning procedure and verification are tracked in [B04 #8](https://github.com/katkarsujal1-design/Fire-Fighting-Robot/issues/8) and [F03 #9](https://github.com/katkarsujal1-design/Fire-Fighting-Robot/issues/9). Keep roles on the server and access tokens out of URLs and logs.
 - `POST /api/device/telemetry` uses `X-Device-Key` with the physical target `001`. Use a stable `readingId` for retries, three numeric directional sensor readings, flame detection data, and ISO 8601 `recordedAt`. A duplicate may return 200 with `{ stored: false, duplicate: true }`.
 
 ## Robot reads, commands, and events

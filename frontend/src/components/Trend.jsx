@@ -1,43 +1,95 @@
-import { Activity } from 'lucide-react'
-import { CategoryScale, Chart, Legend, LinearScale, LineElement, PointElement, Tooltip } from 'chart.js'
+import { useMemo, useSyncExternalStore } from 'react'
+import { Chart, LinearScale, LineElement, PointElement, Tooltip } from 'chart.js'
 import { Line } from 'react-chartjs-2'
 import { formatTime } from '../services/api.js'
 
-Chart.register(CategoryScale, LinearScale, LineElement, PointElement, Tooltip, Legend)
+Chart.register(LinearScale, LineElement, PointElement, Tooltip)
 
 const sensors = [
-  { key: 'leftSensor', label: 'Left sensor', color: '#50b5ee' },
-  { key: 'frontSensor', label: 'Front sensor', color: '#f39b62' },
-  { key: 'rightSensor', label: 'Right sensor', color: '#61c9a2' }
+  { key: 'leftSensor', label: 'Left', color: '#99EFD3', darkColor: '#226750' },
+  { key: 'rightSensor', label: 'Right', color: '#FFC278', darkColor: '#8B490B' },
+  { key: 'frontSensor', label: 'Front', color: '#FF612C', darkColor: '#AB3B16' }
 ]
+const motionQuery = '(prefers-reduced-motion: reduce)'
+const reducedMotion = () => matchMedia(motionQuery).matches
+function subscribeMotion(callback) {
+  const query = matchMedia(motionQuery)
+  query.addEventListener('change', callback)
+  return () => query.removeEventListener('change', callback)
+}
 
-export default function Trend({ readings, label = 'Sensor trend', light }) {
-  const samples = [...readings].reverse()
-  const muted = light ? '#515e57' : '#9aa9a0'
-  const grid = light ? '#dce3df' : '#2c3531'
-  const data = {
-    labels: samples.map(sample => formatTime(sample.recordedAt)),
-    datasets: sensors.map(({ key, label, color }) => ({
-      label, borderColor: color, backgroundColor: color, data: samples.map(sample => sample[key]),
-      tension: 0.2, borderWidth: 2, pointRadius: samples.map((sample, i) =>
-        sample.fireDetected && !samples[i - 1]?.fireDetected ? 5 : 0),
-      pointBackgroundColor: samples.map(sample => sample.fireDetected ? '#f87768' : color)
-    }))
-  }
-  return <section className="panel chart-panel">
-    <div className="section-heading"><Activity size={19} /><h2>{label}</h2></div>
-    {samples.length ? <>
-      <div className="chart-box">
-        <Line data={data} options={{
-          animation: false, maintainAspectRatio: false, interaction: { intersect: false, mode: 'index' },
-          plugins: { legend: { labels: { color: muted, usePointStyle: true, boxWidth: 8 } } },
-          scales: {
-            x: { grid: { display: false }, ticks: { color: muted, maxTicksLimit: 6 } },
-            y: { min: 0, max: 1023, ticks: { color: muted, maxTicksLimit: 5 }, grid: { color: grid } }
+export default function Trend({ readings, label = 'Sensor trend', light, variant = 'history', live }) {
+  const reduced = useSyncExternalStore(subscribeMotion, reducedMotion)
+  const isHistory = variant === 'history'
+  const colors = useMemo(() => sensors.map(sensor => light ? sensor.darkColor : sensor.color), [light])
+  const chronological = useMemo(() => readings.map(sample => ({ ...sample, time: Date.parse(sample.recordedAt) }))
+    .filter(sample => Number.isFinite(sample.time))
+    .sort((a, b) => a.time - b.time), [readings])
+  const latest = chronological.at(-1)
+  const newest = latest?.time
+  const samples = useMemo(() => isHistory ? chronological : chronological.filter(sample => sample.time >= newest - 60_000),
+    [chronological, isHistory, newest])
+  const oldest = samples[0]?.time
+  const seconds = Math.max(1, Math.ceil((newest - oldest) / 1000))
+  const data = useMemo(() => ({
+    datasets: sensors.map(({ key, label }, index) => ({
+        label, borderColor: colors[index], backgroundColor: colors[index], borderWidth: 2.4,
+        data: samples.map(sample => ({ x: sample.time, y: sample[key] })),
+        tension: .24, cubicInterpolationMode: 'monotone',
+        pointRadius: samples.map((sample, i) => {
+          if (sample.fireDetected && !samples[i - 1]?.fireDetected) return 5
+          return i === samples.length - 1 ? 4 : 0
+        }),
+        pointBackgroundColor: samples.map((sample, i) =>
+          sample.fireDetected && !samples[i - 1]?.fireDetected ? '#E13830' : colors[index])
+      }))
+  }), [samples, colors])
+  const windowLabel = Number.isFinite(seconds) ? 'Last ' + seconds + ' sec' : 'Last 60 sec'
+  const options = useMemo(() => {
+    const muted = light ? '#575053' : '#B3B5BA'
+    const grid = light ? '#DDD3CC' : '#383A3D'
+    return {
+      animation: !isHistory && live && !reduced ? { duration: 230 } : false,
+      animations: { x: { duration: 0 } },
+      parsing: false, maintainAspectRatio: false, interaction: { intersect: false, mode: 'index' },
+      plugins: { tooltip: { callbacks: {
+        title: entries => entries.length ? formatTime(entries[0].parsed.x) + ' IST' : '',
+        label: entry => entry.dataset.label + ' · ' + entry.parsed.y + ' ADC'
+      } } },
+      scales: {
+        x: {
+          type: 'linear', min: isHistory || !Number.isFinite(newest) ? undefined : newest - seconds * 1000, max: isHistory ? undefined : newest,
+          border: { color: grid }, grid: { display: false },
+          ticks: {
+            color: muted, maxTicksLimit: 6, display: variant !== 'overview',
+            font: { family: 'DM Mono', size: 12 },
+            callback: value => formatTime(value)
           }
-        }} aria-label="Flame sensor values over time in Indian Standard Time" />
+        },
+        y: {
+          grace: '12%', min: isHistory ? 0 : undefined, max: isHistory ? 1023 : undefined,
+          border: { display: false }, ticks: { color: muted, maxTicksLimit: 5, display: variant !== 'overview' },
+          grid: { color: grid, drawTicks: false }
+        }
+      }
+    }
+  }, [isHistory, light, live, reduced, variant, newest, seconds])
+  return <section className={'panel chart-panel chart-' + variant}>
+    <div className="chart-heading">
+      {variant !== 'live' && <h2>{variant === 'overview' ? 'Flame intensity' : label}</h2>}
+      <p className="tech">Raw ADC <b>/</b> {isHistory ? 'Time (IST)' : windowLabel}</p>
+    </div>
+    <dl className="sensor-readouts" aria-label="Directional flame sensor readings">
+      {sensors.map(({ key, label }, index) => <div key={key} style={{ color: colors[index] }}>
+        <dt>{label}</dt><dd><span key={latest?.[key]}>{latest?.[key] ?? '—'}</span></dd>
+      </div>)}
+    </dl>
+    {data.datasets[0].data.length ? <>
+      <div className="chart-box">
+        <Line data={data} options={options} aria-label="Left, right and front flame sensor values over time in Indian Standard Time" />
       </div>
-      <p className="muted text-xs">Time in IST. Red points mark a detected flame transition.</p>
-    </> : <p className="empty">No sensor readings for this view.</p>}
+      <p className="chart-note tech">{!isHistory && !live ? 'Stale readings' : variant === 'overview' ? formatTime(newest) + ' IST' : 'Time / IST'}
+        {isHistory && ' · Red points mark flame detection'}</p>
+    </> : <p className="empty">{!isHistory && !live ? 'Waiting for current readings.' : 'No sensor readings for this view.'}</p>}
   </section>
 }
