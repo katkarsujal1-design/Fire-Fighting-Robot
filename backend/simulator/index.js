@@ -13,6 +13,7 @@ export async function createSimulator(io) {
   let pumpTimeout
   let generation = 0
   let automaticFlame = 'NONE'
+  let aligned = false
   let work = Promise.resolve()
 
   function serialize(task) {
@@ -30,8 +31,9 @@ export async function createSimulator(io) {
 
   const schedule = (callback, delay) => {
     const timer = setTimeout(() => {
-      timers.delete(timer)
-      serialize(callback).catch(() => console.error('Simulator operation failed.'))
+      serialize(() => {
+        if (timers.delete(timer)) return callback()
+      }).catch(() => console.error('Simulator operation failed.'))
     }, delay)
     timers.add(timer)
     return timer
@@ -43,25 +45,31 @@ export async function createSimulator(io) {
   }
 
   const tick = async () => {
+    const flame = aligned ? 'FRONT' : settings.flame
     const sample = () => 820 + Math.floor(Math.random() * 100)
-    const value = (direction) => settings.flame === direction ? 130 + Math.floor(Math.random() * 70) : sample()
+    const value = (direction) => flame === direction ? 130 + Math.floor(Math.random() * 70) : sample()
     const robot = await report({ connected: true, lastSeenAt: new Date() })
     await ingest({
       robotId, readingId: randomUUID(), leftSensor: value('LEFT'), frontSensor: value('FRONT'),
       rightSensor: value('RIGHT'), recordedAt: new Date(),
-      fireDetected: settings.flame !== 'NONE', direction: settings.flame
+      fireDetected: flame !== 'NONE', direction: flame
     }, io)
-    if (robot.mode === 'AUTOMATIC' && !robot.emergency && automaticFlame !== settings.flame) {
-      automaticFlame = settings.flame
+    if (robot.mode === 'AUTOMATIC' && !robot.emergency && automaticFlame !== flame) {
+      automaticFlame = flame
       cancel(movementTimeout)
       cancel(pumpTimeout)
-      const movement = automaticFlame === 'LEFT' || automaticFlame === 'RIGHT' ? automaticFlame : 'STOP'
-      const pumpOn = automaticFlame === 'FRONT'
+      const movement = flame === 'LEFT' || flame === 'RIGHT' ? flame : 'STOP'
+      const pumpOn = flame === 'FRONT'
       await report({ movement, pumpOn })
-      if (movement !== 'STOP') movementTimeout = schedule(() => report({ movement: 'STOP' }), 600)
+      if (movement !== 'STOP') {
+        movementTimeout = schedule(async () => {
+          // A completed turn puts the simulated flame in front without changing the injected source.
+          aligned = true
+          await tick()
+        }, 600)
+      }
       if (pumpOn) {
         await prisma.fireIncident.updateMany({ where: { robotId, status: 'OPEN' }, data: { pumpOn: true } })
-        pumpTimeout = schedule(() => report({ pumpOn: false }), 2000)
       }
     }
   }
@@ -81,9 +89,16 @@ export async function createSimulator(io) {
 
   async function configure(change) {
     const wasRunning = settings.running
+    const previousFlame = settings.flame
     Object.assign(settings, change)
+    const flameChanged = previousFlame !== settings.flame
+    if (flameChanged) {
+      aligned = false
+      automaticFlame = null
+    }
     if (wasRunning !== settings.running) {
       generation++
+      aligned = false
       automaticFlame = 'NONE'
       if (settings.running) {
         startPulse()
@@ -96,6 +111,8 @@ export async function createSimulator(io) {
         robotId, eventType: 'SIMULATION', severity: 'INFO',
         message: settings.running ? 'Simulation started.' : 'Simulation stopped.'
       } })
+    } else if (settings.running && flameChanged) {
+      await tick()
     }
     return { ...settings }
   }
@@ -114,6 +131,7 @@ export async function createSimulator(io) {
       }
       if (outcome === 'failed') return settle(io, robotId, command.id, 'FAILED', 'Simulated actuator failure.')
       if (type === 'MODE' || type === 'EMERGENCY') {
+        aligned = false
         automaticFlame = 'NONE'
         cancel(movementTimeout)
         cancel(pumpTimeout)
