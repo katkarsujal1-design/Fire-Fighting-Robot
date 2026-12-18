@@ -1,5 +1,6 @@
 import { ArrowDownRight, Flame, Radio } from 'lucide-react'
 import { lazy, Suspense } from 'react'
+import { LoadingSkeleton } from './Motion.jsx'
 import { formatDate } from '../services/api.js'
 
 const ChartPanel = lazy(() => import('./Trend.jsx'))
@@ -9,7 +10,7 @@ export function Status({ online, children }) {
 }
 
 export function Trend(props) {
-  return <Suspense fallback={<div className="skeleton" aria-label="Loading chart" />}><ChartPanel {...props} /></Suspense>
+  return <Suspense fallback={<LoadingSkeleton label="Loading chart" />}><ChartPanel {...props} /></Suspense>
 }
 
 export function RobotState({ model }) {

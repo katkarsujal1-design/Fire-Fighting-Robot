@@ -4,7 +4,7 @@ import { apiFor, errorMessage, serverUrl } from '../services/api.js'
 
 const initial = {
   status: null, readings: [], incidents: [], commands: [], summary: null,
-  connected: false, loading: true, error: '', manualPumpStopped: false
+  connected: false, loading: true, error: '', manualPumpStopped: false, awaitingReading: true
 }
 
 function addUnique(items, item, key = 'id', limit = 120) {
@@ -56,11 +56,11 @@ export function useRobot(token, robotId, onUnauthorized) {
       update(() => ({ connected: true }))
       void refresh()
     })
-    socket.on('disconnect', () => update(() => ({ connected: false })))
-    socket.on('connect_error', () => update(() => ({ connected: false })))
+    socket.on('disconnect', () => update(() => ({ connected: false, awaitingReading: true })))
+    socket.on('connect_error', () => update(() => ({ connected: false, awaitingReading: true })))
     socket.on('sensor:update', reading => {
       if (reading.robotId === robotId) update(current => ({
-        readings: addUnique(current.readings, reading, 'readingId')
+        readings: addUnique(current.readings, reading, 'readingId'), awaitingReading: false
       }))
     })
     socket.on('robot:status', status => {
@@ -69,6 +69,7 @@ export function useRobot(token, robotId, onUnauthorized) {
         const manualSimulator = robotId === 'sim-001' && status.connected && status.mode === 'MANUAL'
         return {
           status: { ...current.status, ...status },
+          awaitingReading: current.awaitingReading || status.connected === false,
           manualPumpStopped: manualSimulator && !status.pumpOn &&
             (current.status?.pumpOn === true || current.manualPumpStopped)
         }
@@ -76,7 +77,7 @@ export function useRobot(token, robotId, onUnauthorized) {
     })
     socket.on('robot:connection', event => {
       if (event.robotId === robotId && !event.connected) {
-        update(current => ({ status: { ...current.status, connected: false } }))
+        update(current => ({ status: { ...current.status, connected: false }, awaitingReading: true }))
       }
       if (event.robotId === robotId) void refresh()
     })
@@ -96,7 +97,8 @@ export function useRobot(token, robotId, onUnauthorized) {
 
   const online = state.connected && state.status?.connected &&
     clock - new Date(state.status.lastSeenAt).getTime() < 20_000
-  const live = online && Boolean(state.readings[0]) &&
+  // A fresh transport status alone cannot make a pre-disconnect reading live again.
+  const live = online && !state.awaitingReading && Boolean(state.readings[0]) &&
     clock - new Date(state.readings[0].recordedAt).getTime() < 20_000
 
   async function send(type, value) {

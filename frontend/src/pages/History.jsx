@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUpRight, Download } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
-import { Embers, RobotStage } from '../components/Cinematic.jsx'
+import { RobotStage } from '../components/Cinematic.jsx'
+import { AnimatedHeading, LoadingSkeleton, useStagger } from '../components/Motion.jsx'
 import { Trend } from '../components/Telemetry.jsx'
 import { errorMessage, formatDate, formatDay, formatTime } from '../services/api.js'
 
@@ -28,16 +29,13 @@ const pageSize = 50
 const resolve = (item, accessor) => typeof accessor === 'function' ? accessor(item) : item[accessor]
 
 function IncidentDetail({ item, simulated, model, close }) {
-  const heading = useRef(null)
-  useEffect(() => { heading.current.focus() }, [])
   const currentPump = simulated && model.live && model.status?.pumpOn && model.status.mode === 'AUTOMATIC' &&
     item.direction === model.readings[0]?.direction &&
     model.incidents.some(incident => incident.id === item.id && incident.status === 'OPEN')
   return <section className="incident-detail cinema panel" aria-labelledby="incident-title">
-    <Embers />
     <div className="incident-copy">
       <p className="tech accent">{simulated ? 'Simulated incident' : 'Incident'} <b>/</b> {formatTime(item.detectedAt)} IST</p>
-      <h2 id="incident-title" ref={heading} tabIndex="-1">Flame <em>detected</em></h2>
+      <AnimatedHeading as="h2" id="incident-title" tabIndex="-1" text="Flame" accent="detected" letters focusOnMount />
       <p>{item.direction.toLowerCase()} sensor <b>/</b> {item.status.toLowerCase()}</p>
       <p className="muted">Detected {formatDate(item.detectedAt)} IST{item.endedAt && <><br />Ended {formatDate(item.endedAt)} IST</>}</p>
       <span className={'pill ' + (currentPump ? 'mint' : '')}>
@@ -63,6 +61,8 @@ export function History({ view, model, light, simulated }) {
   const [range, setRange] = useState({ from: '', to: '' })
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const records = useRef(null)
+  useStagger(records, { selector: 'tbody tr', enabled: Boolean(result?.items.length), replay: result })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -112,7 +112,7 @@ export function History({ view, model, light, simulated }) {
   return <div className="view">
     {selected && <IncidentDetail key={selected.id} item={selected} {...{ model, simulated }} close={closeIncident} />}
     {view === 'sensors' && <Trend readings={result?.items ?? []} light={light} label="Historical sensor readings" />}
-    <section className={'panel records records-' + view}>
+    <section ref={records} className={'panel records records-' + view} aria-busy={!result && !error}>
       <details className="history-filters">
         <summary className="pill">{range.from || range.to ? 'Date range' : 'All dates'} <ArrowDown size={14} /></summary>
         <form className="filter" onSubmit={filter}>
@@ -124,7 +124,7 @@ export function History({ view, model, light, simulated }) {
       {view === 'sensors' && <button className="export-records" type="button" disabled={!result?.items.length} onClick={exportCsv}>
         <Download size={16} />Export page
       </button>}
-      {error ? <p className="notice" role="alert">{error}</p> : !result ? <div className="skeleton" aria-label="Loading records" /> :
+      {error ? <p className="notice" role="alert">{error}</p> : !result ? <LoadingSkeleton label="Loading records" /> :
         result.items.length ? <div className="table-wrap" tabIndex="0" role="region" aria-label="History records"><table>
           <thead><tr><th>Time (IST)</th>{schema.columns.map(([label]) => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{result.items.map(item => <tr key={item.id}>

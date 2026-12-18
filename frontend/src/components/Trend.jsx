@@ -1,6 +1,7 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useMemo } from 'react'
 import { Chart, LinearScale, LineElement, PointElement, Tooltip } from 'chart.js'
 import { Line } from 'react-chartjs-2'
+import { AnimatedValue, useMotionVisible, useReducedMotion } from './Motion.jsx'
 import { formatTime } from '../services/api.js'
 
 Chart.register(LinearScale, LineElement, PointElement, Tooltip)
@@ -10,16 +11,10 @@ const sensors = [
   { key: 'rightSensor', label: 'Right', color: '#FFC278', darkColor: '#8B490B' },
   { key: 'frontSensor', label: 'Front', color: '#FF612C', darkColor: '#AB3B16' }
 ]
-const motionQuery = '(prefers-reduced-motion: reduce)'
-const reducedMotion = () => matchMedia(motionQuery).matches
-function subscribeMotion(callback) {
-  const query = matchMedia(motionQuery)
-  query.addEventListener('change', callback)
-  return () => query.removeEventListener('change', callback)
-}
-
 export default function Trend({ readings, label = 'Sensor trend', light, variant = 'history', live }) {
-  const reduced = useSyncExternalStore(subscribeMotion, reducedMotion)
+  const reduced = useReducedMotion()
+  const visible = useMotionVisible()
+  const animated = !reduced && visible && (variant === 'history' || live)
   const isHistory = variant === 'history'
   const colors = useMemo(() => sensors.map(sensor => light ? sensor.darkColor : sensor.color), [light])
   const chronological = useMemo(() => readings.map(sample => ({ ...sample, time: Date.parse(sample.recordedAt) }))
@@ -49,10 +44,10 @@ export default function Trend({ readings, label = 'Sensor trend', light, variant
     const muted = light ? '#575053' : '#B3B5BA'
     const grid = light ? '#DDD3CC' : '#383A3D'
     return {
-      animation: !isHistory && live && !reduced ? { duration: 230 } : false,
-      animations: { x: { duration: 0 } },
+      animation: animated && !isHistory ? { duration: 165, easing: 'easeOutQuart' } : false,
+      animations: { x: { duration: 0 }, radius: { duration: 120 } },
       parsing: false, maintainAspectRatio: false, interaction: { intersect: false, mode: 'index' },
-      plugins: { tooltip: { callbacks: {
+      plugins: { tooltip: { animation: { duration: animated ? 100 : 0 }, callbacks: {
         title: entries => entries.length ? formatTime(entries[0].parsed.x) + ' IST' : '',
         label: entry => entry.dataset.label + ' · ' + entry.parsed.y + ' ADC'
       } } },
@@ -73,19 +68,20 @@ export default function Trend({ readings, label = 'Sensor trend', light, variant
         }
       }
     }
-  }, [isHistory, light, live, reduced, variant, newest, seconds])
+  }, [animated, isHistory, light, variant, newest, seconds])
   return <section className={'panel chart-panel chart-' + variant}>
     <div className="chart-heading">
       {variant !== 'live' && <h2>{variant === 'overview' ? 'Flame intensity' : label}</h2>}
       <p className="tech">Raw ADC <b>/</b> {isHistory ? 'Time (IST)' : windowLabel}</p>
     </div>
     <dl className="sensor-readouts" aria-label="Directional flame sensor readings">
-      {sensors.map(({ key, label }, index) => <div key={key} style={{ color: colors[index] }}>
-        <dt>{label}</dt><dd><span key={latest?.[key]}>{latest?.[key] ?? '—'}</span></dd>
+      {sensors.map(({ key, label }, index) => <div key={key} style={{ color: colors[index] }}
+        data-flame-sensor={!isHistory && live && latest?.fireDetected && latest.direction === label.toUpperCase() || undefined}>
+        <dt>{label}</dt><dd><AnimatedValue value={latest?.[key]} motion={animated} /></dd>
       </div>)}
     </dl>
     {data.datasets[0].data.length ? <>
-      <div className="chart-box">
+      <div className="chart-box chart-reveal">
         <Line data={data} options={options} aria-label="Left, right and front flame sensor values over time in Indian Standard Time" />
       </div>
       <p className="chart-note tech">{!isHistory && !live ? 'Stale readings' : variant === 'overview' ? formatTime(newest) + ' IST' : 'Time / IST'}

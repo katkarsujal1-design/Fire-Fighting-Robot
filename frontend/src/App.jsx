@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChartNoAxesColumn, Flame, LogOut, Menu, Moon, Sun, Volume2, VolumeX } from 'lucide-react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { Brand, Embers, RobotStage, Welcome } from './components/Cinematic.jsx'
+import { AquaShield } from './components/AquaShield.jsx'
+import { Brand, RobotStage, Welcome } from './components/Cinematic.jsx'
+import { AnimatedHeading, AnimatedValue, LoadingSkeleton, NavUnderline, PageTransition, RouteContent, useMotionVisible, useStagger } from './components/Motion.jsx'
 import { Recent, RobotState, Status, Trend } from './components/Telemetry.jsx'
 import { useFireSiren } from './hooks/useFireSiren.js'
 import { useRobot } from './hooks/useRobot.js'
@@ -22,6 +24,8 @@ const titles = {
 }
 
 function Dashboard({ model, light, robotId }) {
+  const metricsGroup = useRef(null)
+  useStagger(metricsGroup)
   const robot = model.status
   const metrics = [
     ['Readings stored', model.summary?.readings], ['Fire incidents', model.summary?.incidents],
@@ -40,9 +44,9 @@ function Dashboard({ model, light, robotId }) {
       <Trend readings={model.readings} light={light} variant="overview" live={model.live} />
     </div>
     <p className="tech last-seen">Last communication {robot?.lastSeenAt ? formatDate(robot.lastSeenAt) + ' IST' : '—'}</p>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {metrics.map(([label, value]) => <article className="panel metric" key={label}>
-        <span>{label}</span><strong>{value ?? '—'}</strong>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" ref={metricsGroup}>
+      {metrics.map(([label, value]) => <article className="panel metric" data-enter key={label}>
+        <span>{label}</span><strong><AnimatedValue value={value} /></strong>
       </article>)}
     </div>
     <RobotState model={model} />
@@ -53,7 +57,7 @@ function Dashboard({ model, light, robotId }) {
 function About() {
   return <div className="view">
     <section className="credits cinema panel" aria-label="EMBER Fire Fighting Robot">
-      <Embers /><p className="credits-title" aria-hidden="true">EMBER</p>
+      <p className="credits-title" aria-hidden="true">EMBER</p>
       <RobotStage scene="about" />
       <h2>Fire Fighting Robot</h2>
       <p className="tech">Sujal Katkar <span>/</span> Parth Vichare</p>
@@ -75,9 +79,36 @@ function Target({ robotId, setRobotId }) {
   </label>
 }
 
+function positionAccountMenu(account, workspace) {
+  const panel = account.querySelector('.account-popover')
+  const anchor = account.getBoundingClientRect()
+  const left = anchor.right - panel.offsetWidth
+  const gap = 12
+  const end = window.innerHeight - gap
+  let top = anchor.bottom + gap
+  const obstacles = [...workspace.querySelectorAll('.page-heading, .control-emergency, .emergency-notice, .flame-alert')]
+    .map(element => element.getBoundingClientRect())
+    .filter(rect => rect.left < anchor.right && rect.right > left && rect.bottom > top && rect.top < end)
+    .sort((first, second) => first.top - second.top)
+  const available = []
+  for (const obstacle of obstacles) {
+    if (obstacle.top - gap > top) available.push({ top, height: obstacle.top - gap - top })
+    top = Math.max(top, obstacle.bottom + gap)
+  }
+  available.push({ top, height: Math.max(0, end - top) })
+  const placement = available.find(slot => slot.height >= panel.scrollHeight) ??
+    available.reduce((largest, slot) => slot.height > largest.height ? slot : largest)
+  panel.style.setProperty('--account-top', (placement.top - anchor.bottom) + 'px')
+  panel.style.setProperty('--account-height', placement.height + 'px')
+  panel.dataset.positioned = ''
+}
+
 function Workspace({ session, logout, theme, toggleTheme, robotId, setRobotId, siren }) {
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const account = useRef(null)
+  const workspace = useRef(null)
   const [toast, setToast] = useState('')
   const model = useRobot(session.token, robotId, logout)
   const user = session.user
@@ -89,6 +120,25 @@ function Workspace({ session, logout, theme, toggleTheme, robotId, setRobotId, s
   const activeIncident = model.incidents.find(item => item.status === 'OPEN' && item.direction === reading?.direction)
   const hasAlert = Boolean(model.live && reading?.fireDetected)
   const { enabled: sirenEnabled, start: startSiren } = siren
+  const emergencyActive = Boolean(model.status?.emergency)
+  useLayoutEffect(() => {
+    if (!accountOpen) return
+    const disclosure = account.current
+    const content = workspace.current
+    const position = () => positionAccountMenu(disclosure, content)
+    const observer = new ResizeObserver(position)
+    observer.observe(disclosure.closest('.topbar'))
+    observer.observe(content)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, { passive: true })
+    position()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position)
+      delete disclosure.querySelector('.account-popover').dataset.positioned
+    }
+  }, [accountOpen, pathname, hasAlert, emergencyActive])
   useEffect(() => {
     if (hasAlert && sirenEnabled) return startSiren()
   }, [hasAlert, sirenEnabled, startSiren])
@@ -117,11 +167,13 @@ function Workspace({ session, logout, theme, toggleTheme, robotId, setRobotId, s
           {secondary && <NavLink className="mobile-subnav" end to={secondary}
             onClick={() => setMenuOpen(false)}>{secondaryLabel}</NavLink>}
         </div>)}
+        <NavUnderline route={pathname} />
       </nav>
       <div className="top-actions">
         {simulated && <span className="tech simulation">Simulation</span>}
-        <details className="account-menu" onKeyDown={event => {
+        <details ref={account} className="account-menu" onToggle={event => setAccountOpen(event.currentTarget.open)} onKeyDown={event => {
           if (event.key === 'Escape') {
+            event.stopPropagation()
             event.currentTarget.open = false
             event.currentTarget.querySelector('summary').focus()
           }
@@ -140,9 +192,9 @@ function Workspace({ session, logout, theme, toggleTheme, robotId, setRobotId, s
         </details>
       </div>
     </header>
-    <main className="workspace" id="workspace">
+    <main ref={workspace} className="workspace" id="workspace">
       <div className="page-heading">
-        <h1 key={pathname}>{pathname === '/control' ? <><span className="robot-title-prefix">Robot </span>control</> : titles[pathname] ?? 'Overview'}</h1>
+        <AnimatedHeading key={pathname} text={titles[pathname] ?? 'Overview'} shortOnMobile={pathname === '/control'} />
         <div className="heading-actions">
           {section?.[2] && <nav className="subnav" aria-label={section[1] + ' navigation'}>
             <NavLink end to={pathname === section[2] ? section[0] : section[2]}>
@@ -152,7 +204,7 @@ function Workspace({ session, logout, theme, toggleTheme, robotId, setRobotId, s
           <Status online={model.online}>{robotId} <b>/</b> {model.loading ? 'Connecting' : model.online ? 'Online' : 'Offline'}</Status>
           {pathname === '/' && <EmergencyButton model={model} notify={notify} user={user} />}
         </div>
-        <div key={pathname + '-shutter'} className="route-shutter" aria-hidden="true"><i /><i /><i /></div>
+        <PageTransition route={pathname} />
       </div>
       <div className="content">
         {model.error && <p className="notice" role="alert">{model.error}</p>}
@@ -160,25 +212,27 @@ function Workspace({ session, logout, theme, toggleTheme, robotId, setRobotId, s
         {!model.loading && !model.connected && <p className="notice" role="status">Live connection unavailable. Reconnecting when the server is reachable.</p>}
         {model.status?.emergency && <p className="notice emergency-notice" role="alert">Emergency stop is latched.</p>}
         {hasAlert && <div className="flame-alert">
-          <span role="alert"><Flame size={18} /> Flame detected · {reading.direction}</span>
+          <span role="alert"><Flame size={18} /><span className="flame-title">Flame detected</span> · <span key={reading.direction} className="flame-direction">{reading.direction}</span></span>
           <div className="flame-actions">
             {sirenControl}
             <Link to="/incidents" state={{ incidentId: activeIncident?.id }}>{activeIncident ? 'View incident' : 'View incidents'} <ArrowUpRight size={15} /></Link>
           </div>
         </div>}
-        {model.loading && <div className="skeleton" aria-label="Loading dashboard data" />}
-        <Routes>
-          <Route path="/" element={<Dashboard {...{ model, light, robotId }} />} />
-          <Route path="/control" element={<Controls {...{ model, notify, user }} />} />
-          <Route path="/live" element={<Trend readings={model.readings} light={light} variant="live" live={model.live} />} />
-          <Route path="/history" element={<History key="sensors" view="sensors" {...{ model, light }} />} />
-          <Route path="/incidents" element={<History key="incidents" view="incidents" {...{ model, simulated }} />} />
-          <Route path="/commands" element={<History key="commands" view="commands" model={model} />} />
-          <Route path="/logs" element={<History key="logs" view="logs" model={model} />} />
-          <Route path="/settings" element={<Settings {...{ model, notify, theme, toggleTheme, user, logout, target }} />} />
-          <Route path="/about" element={<About />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        {model.loading && <LoadingSkeleton label="Loading dashboard data" brand />}
+        <RouteContent route={pathname}>
+          <Routes>
+            <Route path="/" element={<Dashboard {...{ model, light, robotId }} />} />
+            <Route path="/control" element={<Controls {...{ model, notify, user }} />} />
+            <Route path="/live" element={<Trend readings={model.readings} light={light} variant="live" live={model.live} />} />
+            <Route path="/history" element={<History key="sensors" view="sensors" {...{ model, light }} />} />
+            <Route path="/incidents" element={<History key="incidents" view="incidents" {...{ model, simulated }} />} />
+            <Route path="/commands" element={<History key="commands" view="commands" model={model} />} />
+            <Route path="/logs" element={<History key="logs" view="logs" model={model} />} />
+            <Route path="/settings" element={<Settings {...{ model, notify, theme, toggleTheme, user, logout, target }} />} />
+            <Route path="/about" element={<About />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </RouteContent>
       </div>
       {toast && <div className="toast" role="status"><span>{toast}</span>
         <button className="text-button" onClick={() => setToast('')}>Dismiss</button></div>}
@@ -193,6 +247,7 @@ export function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('robot-theme') || 'dark')
   const [robotId, setRobotId] = useState('sim-001')
   const siren = useFireSiren()
+  const motionVisible = useMotionVisible()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const navigateRef = useRef(navigate)
@@ -213,7 +268,8 @@ export function App() {
     setTheme(next)
   }
 
-  return <div data-theme={pathname === '/welcome' || !session ? 'dark' : theme} className="app">
+  return <div data-theme={theme} className="app" data-motion-hidden={!motionVisible || undefined}>
+    <AquaShield theme={theme} />
     {pathname === '/welcome' ? <Welcome signedIn={Boolean(session)} /> : session ?
       <Workspace key={robotId} {...{ session, logout, theme, toggleTheme, robotId, setRobotId, siren }} /> :
       <Login onLogin={onLogin} />}
