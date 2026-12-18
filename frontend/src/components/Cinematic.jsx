@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { AnimatedHeading } from './Motion.jsx'
 
 const sequences = {
   welcome: [40, 98, 60], login: [95, 45, 60], overview: [4, 95, 40],
@@ -12,16 +13,6 @@ export function Brand() {
   return <Link className="brand" to="/welcome" aria-label="EMBER welcome">
     <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>EMBER
   </Link>
-}
-
-export function Embers() {
-  return <div className="embers" aria-hidden="true">
-    {Array.from({ length: 25 }, (_, i) => <i key={i} style={{
-      '--x': (i * 37 % 101) + '%', '--y': (i * 29 % 103) + '%',
-      '--delay': -(i * .63) + 's', '--duration': (5 + i % 7) + 's',
-      '--drift': (i % 2 ? -18 : 12) + 'px'
-    }} />)}
-  </div>
 }
 
 function turntableFrames(start, end, poster, intro) {
@@ -159,7 +150,6 @@ export function Welcome({ signedIn }) {
     return () => clearTimeout(timer)
   }, [])
   return <main className={'welcome cinema ' + (intro ? 'welcome-intro' : '')}>
-    <Embers />
     <header className="welcome-header">
       <Brand /><span className="tech welcome-label">Fire Fighting Robot</span>
       <Link className="pill ivory" to={signedIn ? '/' : '/login'}>{signedIn ? 'Console' : 'Sign in'} <ArrowUpRight size={16} /></Link>
@@ -167,7 +157,7 @@ export function Welcome({ signedIn }) {
     <div className="welcome-body">
       <div className="welcome-copy">
         <p className="tech accent">FR–01 <span>/</span> Robotics</p>
-        <h1>Into the <em>heat.</em></h1>
+        <AnimatedHeading text="Into the" accent="heat." letters ready={!intro} />
         <Link className="pill primary" to={signedIn ? '/' : '/login'}>Open console <ArrowRight size={17} /></Link>
       </div>
       <RobotStage scene="welcome" intro priority />

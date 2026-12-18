@@ -1,6 +1,7 @@
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
-import { useState } from 'react'
-import { Brand, Embers, RobotStage } from '../components/Cinematic.jsx'
+import { useRef, useState } from 'react'
+import { Brand, RobotStage } from '../components/Cinematic.jsx'
+import { AnimatedHeading, useStagger } from '../components/Motion.jsx'
 import { errorMessage, request } from '../services/api.js'
 
 export function Login({ onLogin }) {
@@ -8,6 +9,8 @@ export function Login({ onLogin }) {
   const [showPassword, setShowPassword] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const panel = useRef(null)
+  useStagger(panel, { replay: registering, interactive: true })
 
   async function submit(event) {
     event.preventDefault()
@@ -35,22 +38,21 @@ export function Login({ onLogin }) {
 
   return <main className="login-page">
     <section className="login-visual cinema">
-      <Brand />
-      <Embers />
+      <div className="login-brand-motion"><Brand /></div>
       <RobotStage scene="login" orbit priority />
       <p className="tech login-caption">FR–01 <span>/</span> Operator access</p>
     </section>
-    <section className="login-panel" data-registering={registering} aria-labelledby="login-heading">
-      <h1 id="login-heading">{registering ? 'Create account' : 'Sign in'}</h1>
+    <section ref={panel} className="login-panel" data-registering={registering} aria-labelledby="login-heading">
+      <AnimatedHeading id="login-heading" text={registering ? 'Create account' : 'Sign in'} letters />
       <form key={registering ? 'register' : 'login'} className="login-form" onSubmit={submit}>
-        <label><span className="tech">Username</span>
+        <label data-enter><span className="tech">Username</span>
           <input name="username" required maxLength="32" autoComplete="username" autoCapitalize="none" spellCheck={false}
             minLength={registering ? 3 : undefined} />
         </label>
-        {registering && <label><span className="tech">Email</span>
+        {registering && <label data-enter><span className="tech">Email</span>
           <input name="email" type="email" required autoComplete="email" />
         </label>}
-        <div className="login-field">
+        <div className="login-field" data-enter>
           <label className="tech" htmlFor="account-password">Password</label>
           <div className="login-password">
             <input id="account-password" name="password" type={showPassword ? 'text' : 'password'}
@@ -59,16 +61,16 @@ export function Login({ onLogin }) {
             <button className="login-password-toggle" type="button"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
               onClick={() => setShowPassword(!showPassword)}>
-              {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+              {showPassword ? <EyeOff key="hide" size={17} aria-hidden="true" /> : <Eye key="show" size={17} aria-hidden="true" />}
             </button>
           </div>
         </div>
-        {registering && <label><span className="tech">Re-enter password</span>
+        {registering && <label data-enter><span className="tech">Re-enter password</span>
           <input name="confirm-password" type="password" required autoComplete="new-password" />
         </label>}
         {message && <p className="notice" role="alert">{message}</p>}
-        <button className="primary login-submit" disabled={busy} type="submit">
-          {busy ? 'Connecting…' : registering ? 'Create account' : 'Sign in'} <ArrowRight size={17} />
+        <button className="primary login-submit" data-enter disabled={busy} aria-busy={busy} type="submit">
+          {busy ? 'Connecting…' : registering ? 'Create account' : 'Sign in'} {busy ? <span className="button-spinner" aria-hidden="true" /> : <ArrowRight size={17} />}
         </button>
       </form>
       <button className="text-button login-switch" disabled={busy} onClick={() => {

@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { RobotStage } from '../components/Cinematic.jsx'
+import { AnimatedValue, LoadingSkeleton } from '../components/Motion.jsx'
 import { Recent, RobotState } from '../components/Telemetry.jsx'
 
 const direction = [
@@ -54,7 +55,7 @@ export function Controls({ model, user, notify }) {
           </div>
         </div>
         <div className="drive-caption">
-          {command && <p className={'tech ' + (command.status === 'ACKNOWLEDGED' ? 'success' : '')}>
+          {command && <p key={command.id + command.status} className={'tech command-feedback ' + (command.status === 'ACKNOWLEDGED' ? 'success' : '')}>
             {command.type} / {command.status}
           </p>}
           <p className="muted">Movement runs for 600 ms per press.</p>
@@ -66,7 +67,7 @@ export function Controls({ model, user, notify }) {
             aria-pressed={robot?.mode === value} onClick={() => send('MODE', { mode: value })}>{label}</button>)}
         </div>
         <div className="nozzle">
-          <label htmlFor="nozzle-angle" className="tech">Nozzle angle <output>{angle == null ? '—' : angle + '°'}</output></label>
+          <label htmlFor="nozzle-angle" className="tech">Nozzle angle <output><AnimatedValue value={angle == null ? '—' : angle + '°'} motion={servo === null} /></output></label>
           <input id="nozzle-angle" type="range" min="0" max="180" value={angle ?? 90}
             style={{ '--range-position': (angle ?? 90) / 1.8 + '%' }}
             disabled={!movementAllowed} onChange={event => setServo(Number(event.target.value))} />
@@ -74,7 +75,7 @@ export function Controls({ model, user, notify }) {
         </div>
         <div className="pump">
           <div className="pump-heading"><h2>Water pump</h2>
-            <span className="pill pump-status">{robot ? (robot.pumpOn ? 'On' : 'Off') : 'Unknown'}</span>
+            <span className="pill pump-status" data-pumping={robot?.pumpOn || undefined}><AnimatedValue value={robot ? (robot.pumpOn ? 'On' : 'Off') : 'Unknown'} /></span>
           </div>
           <div className="pump-actions">
             <button disabled={!movementAllowed} onClick={() => send('PUMP', { on: true })}>Pump on for 2 s</button>
@@ -143,9 +144,10 @@ export function Settings({ model, user, notify, theme, toggleTheme, logout, targ
     <section className="panel">
       <h2>Simulator</h2>
       <p className="muted">Changes apply only to robot sim-001.</p>
-      {error ? <p role="alert" className="notice">{error}</p> : simulation ? <div className="form">
+      {error ? <p role="alert" className="notice">{error}</p> : simulation ? <div className="form" aria-busy={pending}>
         <button disabled={disabled} onClick={() => update({ running: !simulation.running })}>
           {simulation.running ? 'Stop simulation' : 'Start simulation'}
+          {pending && <span className="button-spinner" aria-hidden="true" />}
         </button>
         <label>Flame direction<select disabled={disabled} value={simulation.flame}
           onChange={event => update({ flame: event.target.value })}>
@@ -157,7 +159,7 @@ export function Settings({ model, user, notify, theme, toggleTheme, logout, targ
           <option value="normal">Normal</option><option value="delayed">Delayed</option>
           <option value="failed">Failed</option><option value="expired">Expired</option>
         </select></label>
-      </div> : <div className="skeleton" aria-label="Loading simulator settings" />}
+      </div> : <LoadingSkeleton label="Loading simulator settings" />}
     </section>
   </div>
 }
