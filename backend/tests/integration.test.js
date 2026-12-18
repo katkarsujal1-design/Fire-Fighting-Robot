@@ -28,6 +28,7 @@ test('database-backed API, simulation and authenticated Socket.IO', { skip: !dat
   const child = spawn(process.execPath, ['--import', 'tsx', 'server.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   const controller = new AbortController()
   let socket
+  const statusEvents = []
   let serverErrors = ''
   child.stderr.on('data', chunk => { serverErrors += chunk })
   try {
@@ -86,6 +87,7 @@ test('database-backed API, simulation and authenticated Socket.IO', { skip: !dat
       if (data === '2') socket.send('3')
       if (data.startsWith('40')) accepted = true
       if (data.startsWith('42["sensor:update"')) sensorEvent = true
+      if (data.startsWith('42["robot:status"')) statusEvents.push(JSON.parse(data.slice(2))[1])
     })
     const unauthorizedSocket = new WebSocket(origin.replace('http', 'ws') + '/socket.io/?EIO=4&transport=websocket')
     let rejected = false
@@ -107,6 +109,9 @@ test('database-backed API, simulation and authenticated Socket.IO', { skip: !dat
     await command('MOVEMENT', { direction: 'FORWARD' })
     await waitFor(async () => (await call('/robot/status')).movement === 'FORWARD')
     await waitFor(async () => (await call('/robot/status')).movement === 'STOP')
+    await command('PUMP', { on: true })
+    await waitFor(async () => (await call('/robot/status')).pumpOn)
+    await waitFor(async () => !(await call('/robot/status')).pumpOn)
     await command('EMERGENCY', { active: true })
     await waitFor(async () => (await call('/robot/status')).emergency)
     await call('/robot/commands', { method: 'POST', body: { type: 'PUMP', value: { on: true } }, expected: 409 })
@@ -114,11 +119,67 @@ test('database-backed API, simulation and authenticated Socket.IO', { skip: !dat
     await waitFor(async () => !(await call('/robot/status')).emergency)
     await command('MODE', { mode: 'AUTOMATIC' })
     await waitFor(async () => (await call('/robot/status')).mode === 'AUTOMATIC')
+    async function assertAutomaticPumpHolds() {
+      const start = statusEvents.length
+      await new Promise(resolve => setTimeout(resolve, 2300))
+      assert.equal((await call('/robot/status')).pumpOn, true)
+      assert.equal((await call('/sensors/latest')).fireDetected, true)
+      assert.ok(statusEvents.slice(start).every(event => event.pumpOn), 'Pump must stay on while the flame is in front')
+    }
     await call('/simulation', { method: 'PATCH', body: { flame: 'FRONT' } })
     await waitFor(async () => (await call('/robot/status')).pumpOn)
-    await waitFor(async () => !(await call('/robot/status')).pumpOn)
+    await assertAutomaticPumpHolds()
     await call('/simulation', { method: 'PATCH', body: { flame: 'NONE' } })
+    await waitFor(async () => !(await call('/robot/status')).pumpOn)
     await waitFor(async () => (await call('/incidents')).items.some(item => item.status === 'CLOSED'))
+    for (const direction of ['LEFT', 'RIGHT']) {
+      const start = statusEvents.length
+      await call('/simulation', { method: 'PATCH', body: { flame: direction } })
+      await waitFor(() => statusEvents.slice(start).some(event => event.pumpOn))
+      const events = statusEvents.slice(start)
+      const turn = events.findIndex(event => event.movement === direction)
+      const spray = events.findIndex(event => event.pumpOn)
+      assert.ok(turn >= 0 && spray > turn, 'Expected a side turn before spraying')
+      assert.equal(events[turn].pumpOn, false)
+      assert.equal(events[spray].movement, 'STOP')
+      assert.equal((await call('/sensors/latest')).direction, 'FRONT')
+      assert.equal((await call('/simulation')).flame, direction)
+      await waitFor(async () => (await call('/incidents')).items.some(item =>
+        item.direction === direction && item.status === 'OPEN' && item.pumpOn))
+      await assertAutomaticPumpHolds()
+      await call('/simulation', { method: 'PATCH', body: { flame: 'NONE' } })
+      await waitFor(async () => !(await call('/robot/status')).pumpOn)
+    }
+    const canceledTurn = statusEvents.length
+    await call('/simulation', { method: 'PATCH', body: { flame: 'LEFT' } })
+    await call('/simulation', { method: 'PATCH', body: { flame: 'NONE' } })
+    await new Promise(resolve => setTimeout(resolve, 800))
+    assert.ok(statusEvents.slice(canceledTurn).some(event => event.movement === 'LEFT'))
+    assert.ok(statusEvents.slice(canceledTurn).every(event => !event.pumpOn), 'A cleared flame must not trigger the pump')
+    await call('/simulation', { method: 'PATCH', body: { flame: 'FRONT' } })
+    await waitFor(async () => (await call('/robot/status')).pumpOn)
+    await command('EMERGENCY', { active: true })
+    await waitFor(async () => {
+      const status = await call('/robot/status')
+      return status.emergency && !status.pumpOn
+    })
+    await command('EMERGENCY', { active: false })
+    await waitFor(async () => !(await call('/robot/status')).emergency)
+    await command('MODE', { mode: 'AUTOMATIC' })
+    await waitFor(async () => (await call('/robot/status')).pumpOn)
+    await command('MODE', { mode: 'STANDBY' })
+    await waitFor(async () => {
+      const status = await call('/robot/status')
+      return status.mode === 'STANDBY' && !status.pumpOn
+    })
+    await command('MODE', { mode: 'AUTOMATIC' })
+    await waitFor(async () => (await call('/robot/status')).pumpOn)
+    await call('/simulation', { method: 'PATCH', body: { running: false } })
+    const stopped = await call('/robot/status')
+    assert.equal(stopped.pumpOn, false)
+    assert.equal(stopped.connected, false)
+    await call('/simulation', { method: 'PATCH', body: { running: true, flame: 'NONE' } })
+    await waitFor(async () => (await call('/robot/status')).connected)
     await call('/simulation', { method: 'PATCH', body: { acknowledgement: 'failed' } })
     const failed = await command('MODE', { mode: 'MANUAL' })
     await waitFor(async () => (await call('/robot/commands')).items.some(item =>
